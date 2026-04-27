@@ -30,11 +30,17 @@ def infer_depth(hypothesis: str) -> Literal["standard", "deep"]:
     return "standard"
 
 
+_EXTRACT_FOOTER = """For each company, capture name and domain (required) plus every signal \
+you found — tech stack, team size, open roles, compliance signals, infra details, funding, \
+anything concrete. Put extra signals in extra_signals with lowercase_underscore keys. \
+Leave fields null if not found. Do not guess."""
+
+
 # ── Outreach-angle presets ─────────────────────────────────────────────────────
 
 MIGRATION_TOOL_USER_QUERY = LinkupQuery(
     depth="standard",
-    query="""You are an expert B2B sales intelligence researcher.
+    query=f"""You are an expert B2B sales intelligence researcher.
 
 Your goal is to find software companies that use database migration tools (Liquibase or Flyway) inside their CI/CD pipeline.
 
@@ -42,21 +48,14 @@ Instructions:
 - Search for companies using Liquibase or Flyway in job postings, GitHub repositories, and engineering blogs.
 - Run several searches with adjacent keywords: "Liquibase CI pipeline", "Flyway database migration GitHub Actions", "schema migration PostgreSQL CI".
 - For each company found, search for their engineering blog or careers page to confirm they use PostgreSQL or MySQL alongside the migration tool.
+- Only return companies with confirmed evidence from job postings or engineering blogs.
 
-Extract for each company:
-- Company name and domain
-- Employee count (target: 500–2000)
-- Country
-- Migration tool confirmed (Liquibase / Flyway)
-- Primary database (PostgreSQL / MySQL)
-- Source URL confirming the tech stack
-
-Only return companies with confirmed evidence from job postings or engineering blogs.""",
+{_EXTRACT_FOOTER}""",
 )
 
 REGULATED_BYOC_QUERY = LinkupQuery(
     depth="deep",
-    query="""You are an expert B2B sales intelligence researcher specializing in regulated industries.
+    query=f"""You are an expert B2B sales intelligence researcher specializing in regulated industries.
 
 Your goal is to find Financial Services, Fintech, Insurtech, or Healthcare technology companies that:
 1. Run PostgreSQL or MySQL databases
@@ -75,18 +74,12 @@ Step 2 — For each company found, scrape their careers page and engineering blo
 
 Step 3 — Only keep companies where you found evidence of BOTH regulated environment AND database + CI stack.
 
-Extract for each company:
-- Company name, domain, employee count, country
-- Regulatory framework mentioned (SOC2 / HIPAA / PCI-DSS / other)
-- Cloud provider (AWS / GCP / Azure)
-- Databases confirmed
-- CI tools confirmed
-- Source URLs""",
+{_EXTRACT_FOOTER}""",
 )
 
 DUAL_CI_QUERY = LinkupQuery(
     depth="deep",
-    query="""You are an expert B2B DevOps intelligence researcher.
+    query=f"""You are an expert B2B DevOps intelligence researcher.
 
 Your goal is to find B2B SaaS or technology companies that simultaneously use two or more CI/CD tools from this list: GitLab CI, GitHub Actions, Jenkins, CircleCI, Buildkite, Travis CI. They must also use PostgreSQL or MySQL.
 
@@ -104,16 +97,12 @@ Step 3 — Confirm database: check the same job postings and engineering blog fo
 
 Step 4 — Only keep companies where you confirmed: 2+ CI tools + PostgreSQL or MySQL, all from concrete evidence.
 
-Extract for each company:
-- Company name, domain, employee count (target: 50–5000), country
-- CI tools confirmed (list all found)
-- Database confirmed
-- Source URLs (job posting URL or blog post URL for each signal)""",
+{_EXTRACT_FOOTER}""",
 )
 
 PREVIEW_ENV_QUERY = LinkupQuery(
     depth="standard",
-    query="""You are an expert B2B infrastructure intelligence researcher.
+    query=f"""You are an expert B2B infrastructure intelligence researcher.
 
 Your goal is to find product or software companies that use Docker or Kubernetes combined with GitHub Actions or Jenkins, and that ship pull-request preview environments.
 
@@ -122,12 +111,7 @@ Instructions:
 - Run several searches with adjacent keywords: "preview environment Kubernetes job", "ephemeral database CI GitHub Actions", "per PR preview deploy Docker".
 - For each company found, scrape their careers page. Confirm: Docker or Kubernetes + GitHub Actions or Jenkins + any mention of preview or ephemeral environments.
 
-Extract for each company:
-- Company name, domain, employee count (target: 50–2000), country
-- Infrastructure tools confirmed (Docker / Kubernetes)
-- CI tool confirmed (GitHub Actions / Jenkins)
-- Evidence of preview environment usage
-- Source URL""",
+{_EXTRACT_FOOTER}""",
 )
 
 _ANGLE_PRESETS: dict[str, LinkupQuery] = {
@@ -148,7 +132,6 @@ def build_linkup_query(hypothesis: str, outreach_angle: str | None = None) -> Li
     If outreach_angle matches a known preset, returns the preset directly.
     Otherwise builds a structured prompt from the hypothesis.
     """
-    # Use angle preset when available
     if outreach_angle and outreach_angle in _ANGLE_PRESETS:
         return _ANGLE_PRESETS[outreach_angle]
 
@@ -163,18 +146,9 @@ Your goal is to find real companies that match this targeting profile:
 Instructions:
 - Run several searches with adjacent keywords to maximize company coverage.
 - For each company found, search for their engineering blog or job postings to confirm their tech stack.
-- Only include companies where you found concrete evidence (job posting, blog post, or tech page) of the technologies mentioned in the profile.
+- Only include companies where you found concrete evidence (job posting, blog post, or tech page).
 
-Extract for each company:
-- Company name
-- Website domain
-- Approximate employee count
-- Country / region
-- Technologies detected (databases, CI/CD tools, cloud infrastructure, frameworks)
-- Funding stage (if found)
-- Source URLs where tech stack was confirmed
-
-Return only companies where you found real evidence. Do not infer or guess."""
+{_EXTRACT_FOOTER}"""
 
     else:  # deep
         query = f"""You are an expert B2B sales intelligence researcher.
@@ -192,16 +166,6 @@ Step 3 — Cross-reference: only keep companies where BOTH of the following are 
   a) They match the size, geography, and industry in the profile
   b) You found concrete evidence of the target technologies in job postings or their engineering blog
 
-Step 4 — Return the final list with for each company:
-- Company name
-- Website domain
-- Approximate employee count
-- Country / region
-- Technologies confirmed (databases, CI/CD tools, cloud infra, testing tools)
-- Funding stage (if found)
-- Which job postings or pages confirmed the tech stack
-- Source URLs
-
-Do not return companies where tech stack is inferred. Only confirmed evidence counts."""
+{_EXTRACT_FOOTER}"""
 
     return LinkupQuery(query=query, depth=depth)

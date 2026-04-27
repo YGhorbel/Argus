@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from typing import Optional
+from typing import Any, Optional
 from pydantic import BaseModel as _PydanticBase, Field
 from app.services import llm
 from app.services.query_builder import LinkupQuery, infer_depth
@@ -19,6 +19,7 @@ class _CompanyExtract(_PydanticBase):
     funding_stage: Optional[str] = None
     description: Optional[str] = None
     sources: list[str] = Field(default_factory=list)
+    extra_signals: dict[str, Any] = Field(default_factory=dict)
 
 class _CompaniesExtract(_PydanticBase):
     companies: list[_CompanyExtract]
@@ -124,6 +125,10 @@ async def discover_prospects(linkup_query: LinkupQuery | str) -> tuple[list[dict
         d = c.model_dump()
         if not d.get("sources"):
             d["sources"] = global_sources[:5]
+        # Flatten extra_signals into the top-level dict so schema_sync
+        # creates a GFS column for every signal Linkup returned.
+        extra = d.pop("extra_signals", None) or {}
+        d.update(extra)
         domain = (d.get("domain") or "").lower().strip()
         if domain and domain in seen_domains:
             continue

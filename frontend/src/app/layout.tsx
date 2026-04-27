@@ -3,8 +3,8 @@ import "./globals.css"
 import Providers from "./providers"
 
 export const metadata: Metadata = {
-  title: "Prospector AI v0.2",
-  description: "AI-powered sales prospecting with Linkup + Claude",
+  title: "Argus — B2B Prospecting Intelligence",
+  description: "Deep B2B research powered by Linkup + GFS",
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

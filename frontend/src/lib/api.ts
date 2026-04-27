@@ -1,258 +1,99 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
 
-export type RunStatus =
-  | "draft"
-  | "challenged"
-  | "searched"
-  | "deduped"
-  | "scored"
-  | "exported"
+// ── Research ──────────────────────────────────────────────────────────────────
 
-export interface Run {
+export interface SearchRecord {
   id: number
-  hypothesis: string
-  challenge_response: string | null
-  refined_hypothesis: string | null
+  intent: string
   linkup_query: string | null
-  status: RunStatus
-  icp_profile_id: number | null
-  gfs_commit: string | null
   linkup_depth: string | null
+  result_count: number
+  gfs_commit_hash: string | null
+  schema_snapshot: { columns: string[]; count: number } | null
+  has_cache: boolean
   created_at: string
-  updated_at: string
-  company_count: number
-  tier_counts: Record<string, number>
-  new_count: number
-  companies?: Company[]
 }
 
-export interface Company {
+export interface SearchResults {
+  search_id: number
+  columns: string[]
+  rows: Record<string, unknown>[]
+  count: number
+}
+
+export async function runSearch(intent: string): Promise<SearchRecord> {
+  const res = await fetch(`${API}/research/search`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ intent }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function listSearches(): Promise<SearchRecord[]> {
+  const res = await fetch(`${API}/research/searches`)
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+export async function getSearchResults(searchId: number): Promise<SearchResults> {
+  const res = await fetch(`${API}/research/searches/${searchId}/results`)
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+// ── Contacts ──────────────────────────────────────────────────────────────────
+
+export interface Contact {
   id: number
-  run_id: number
   name: string
-  domain: string | null
-  employee_count: number | null
+  domain: string
   country: string | null
-  description: string | null
-  technologies: string[]
+  employee_count: number | null
   funding_stage: string | null
-  dedup_status: "new" | "already_known" | "re_engaged"
-  first_seen_run_id: number | null
-  first_seen_at: string | null
-  icp_score: number | null
-  icp_tier: "A" | "B" | "C" | "D" | null
-  score_breakdown: Record<string, number> | null
-  disqualified: boolean
-  disqualification_reason: string | null
-  linkup_sources: string[] | null
-  enriched: boolean
-  created_at: string
+  technologies: string[] | null
+  linkedin_url: string | null
+  extra_fields: Record<string, unknown> | null
+  first_seen_search_id: number | null
+  migrated_at: string | null
 }
 
-export interface ICPProfile {
-  id: number
-  name: string
-  business_description: string
-  signal_weights: Record<string, number>
-  bonuses: Record<string, number>
-  disqualifiers: Array<{ slug: string; reason: string }>
-  size_sweet_spot_min: number
-  size_sweet_spot_max: number
-  is_default: boolean
-}
-
-export interface SearchResult {
-  companies: Company[]
-  summary: { new: number; already_known: number }
-}
-
-export interface RunSummary {
-  id: number
-  gfs_commit: string | null
-  hypothesis: string
-  created_at: string
-}
-
-export interface CompanyDiff {
-  before: Company
-  after: Company
-  score_delta: number
-  changed_fields: string[]
-}
-
-export interface RunDiff {
-  run_a: RunSummary
-  run_b: RunSummary
-  summary: { added: number; removed: number; changed: number; unchanged: number }
-  added: Company[]
-  removed: Company[]
-  changed: CompanyDiff[]
-  unchanged: Company[]
-}
-
-async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...options?.headers },
-    ...options,
-  })
-  if (!res.ok) {
-    const detail = await res.text()
-    throw new Error(`API ${res.status}: ${detail}`)
-  }
-  return res.json() as Promise<T>
-}
-
-export async function createRun(
-  hypothesis: string,
-  icpProfileId?: number
-): Promise<Run> {
-  return apiFetch<Run>("/runs", {
-    method: "POST",
-    body: JSON.stringify({ hypothesis, icp_profile_id: icpProfileId ?? null }),
-  })
-}
-
-export async function getRuns(): Promise<Run[]> {
-  return apiFetch<Run[]>("/runs")
-}
-
-export async function getRun(id: number): Promise<Run> {
-  return apiFetch<Run>(`/runs/${id}`)
-}
-
-export async function deleteRun(id: number): Promise<void> {
-  await apiFetch(`/runs/${id}`, { method: "DELETE" })
-}
-
-export function challengeRun(id: number): Promise<Response> {
-  return fetch(`${API_URL}/runs/${id}/challenge`, { method: "POST" })
-}
-
-export async function updateRefinedHypothesis(
-  id: number,
-  refined_hypothesis: string
-): Promise<void> {
-  await apiFetch(`/runs/${id}/hypothesis`, {
-    method: "PATCH",
-    body: JSON.stringify({ refined_hypothesis }),
-  })
-}
-
-export async function buildQuery(
-  id: number
-): Promise<{ linkup_query: string }> {
-  return apiFetch<{ linkup_query: string }>(`/runs/${id}/build-query`, {
-    method: "POST",
-  })
-}
-
-export async function updateQuery(id: number, linkup_query: string): Promise<Run> {
-  return apiFetch<Run>(`/runs/${id}/query`, {
-    method: "PATCH",
-    body: JSON.stringify({ linkup_query }),
-  })
-}
-
-export async function searchRun(id: number): Promise<SearchResult> {
-  return apiFetch<SearchResult>(`/runs/${id}/search`, { method: "POST" })
-}
-
-export async function dedupRun(
-  id: number
-): Promise<{ new: number; already_known: number }> {
-  return apiFetch<{ new: number; already_known: number }>(
-    `/runs/${id}/dedup`,
-    { method: "POST" }
-  )
-}
-
-export async function scoreRun(
-  id: number,
-  profileId?: number
-): Promise<{ scored: number }> {
-  const params = profileId ? `?profile_id=${profileId}` : ""
-  return apiFetch<{ scored: number }>(`/runs/${id}/score${params}`, {
-    method: "POST",
-  })
-}
-
-export async function getCompanies(
-  id: number,
-  includeKnown?: boolean
-): Promise<Company[]> {
-  const params = includeKnown ? "?include_known=true" : ""
-  return apiFetch<Company[]>(`/runs/${id}/companies${params}`)
-}
-
-export async function getICPProfiles(): Promise<ICPProfile[]> {
-  return apiFetch<ICPProfile[]>("/icp-profiles")
-}
-
-export async function createICPProfile(
-  data: Partial<ICPProfile>
-): Promise<ICPProfile> {
-  return apiFetch<ICPProfile>("/icp-profiles", {
-    method: "POST",
-    body: JSON.stringify(data),
-  })
-}
-
-export async function generateICPProfile(
-  business_description: string
-): Promise<ICPProfile> {
-  return apiFetch<ICPProfile>("/icp-profiles/generate", {
-    method: "POST",
-    body: JSON.stringify({ business_description }),
-  })
-}
-
-export async function commitExport(
-  id: number
-): Promise<{ commit_hash: string | null }> {
-  return apiFetch<{ commit_hash: string | null }>(
-    `/runs/${id}/export/commit`,
-    { method: "POST" }
-  )
-}
-
-export function exportCSV(id: number, includeReengaged?: boolean): string {
-  const params = includeReengaged ? "?include_reengaged=true" : ""
-  return `${API_URL}/runs/${id}/export/csv${params}`
-}
-
-export async function importCsvRun(file: File): Promise<Run> {
-  const form = new FormData()
-  form.append("file", file)
-  const res = await fetch(`${API_URL}/runs/import-csv`, { method: "POST", body: form })
+export async function listContacts(q?: string): Promise<Contact[]> {
+  const url = q ? `${API}/contacts?q=${encodeURIComponent(q)}` : `${API}/contacts`
+  const res = await fetch(url)
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
 
-export async function reSearchRun(
-  runId: number
-): Promise<{ original_run_id: number; new_run_id: number }> {
-  return apiFetch<{ original_run_id: number; new_run_id: number }>(
-    `/runs/${runId}/re-search`,
-    { method: "POST" }
-  )
-}
-
-export async function getRunDiff(runA: number, runB: number): Promise<RunDiff> {
-  const res = await fetch(`${API_URL}/runs/diff?run_a=${runA}&run_b=${runB}`)
+export async function migrateContacts(
+  searchId: number,
+  approvedDomains: string[],
+  approvedColumns: string[]
+): Promise<{ migrated: number; skipped: number; contacts_total: number }> {
+  const res = await fetch(`${API}/migrate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      search_id: searchId,
+      approved_domains: approvedDomains,
+      approved_columns: approvedColumns,
+    }),
+  })
   if (!res.ok) throw new Error(await res.text())
   return res.json()
 }
 
-// ── GFS API ───────────────────────────────────────────────────────────────────
+// ── GFS ───────────────────────────────────────────────────────────────────────
 
 export interface GfsCommit {
   hash: string
   full_hash: string
-  message: string
-  date: string
-  author: string
-  is_head: boolean
   branch: string
+  is_head: boolean
+  author: string
+  date: string
+  message: string
 }
 
 export interface GfsStatus {
@@ -263,35 +104,28 @@ export interface GfsStatus {
   }
 }
 
-export interface GfsCheckoutResult {
-  status: GfsStatus
-  current_run: { id: number; hypothesis: string; status: string; gfs_commit: string | null } | null
-}
-
 export interface GfsDiff {
+  hash_a: string
+  hash_b: string
   run_a: { hash: string; message: string; date: string }
   run_b: { hash: string; message: string; date: string }
-  summary: { added: number; removed: number; changed: number; unchanged: number; total_a: number; total_b: number }
-  added: Company[]
-  removed: Company[]
-  changed: CompanyDiff[]
-  unchanged: Company[]
+  schema_changes: Record<string, unknown>
+  summary: { added: number; removed: number; changed: number; unchanged: number }
+  added: Record<string, unknown>[]
+  removed: Record<string, unknown>[]
+  changed: { before: Record<string, unknown>; after: Record<string, unknown> }[]
+  unchanged: Record<string, unknown>[]
 }
 
 export async function gfsLog(n = 50): Promise<GfsCommit[]> {
-  const res = await fetch(`${API_URL}/gfs/log?n=${n}`)
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
+  const res = await fetch(`${API}/gfs/log?n=${n}`)
+  if (!res.ok) return []
+  const data = await res.json()
+  return data.commits ?? data
 }
 
-export async function gfsStatus(): Promise<GfsStatus> {
-  const res = await fetch(`${API_URL}/gfs/status`)
-  if (!res.ok) throw new Error(await res.text())
-  return res.json()
-}
-
-export async function gfsCheckout(ref: string): Promise<GfsCheckoutResult> {
-  const res = await fetch(`${API_URL}/gfs/checkout`, {
+export async function gfsCheckout(ref: string) {
+  const res = await fetch(`${API}/gfs/checkout`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ref }),
@@ -301,7 +135,76 @@ export async function gfsCheckout(ref: string): Promise<GfsCheckoutResult> {
 }
 
 export async function gfsDiff(hashA: string, hashB: string): Promise<GfsDiff> {
-  const res = await fetch(`${API_URL}/gfs/diff?hash_a=${hashA}&hash_b=${hashB}`)
+  const res = await fetch(`${API}/gfs/diff?hash_a=${hashA}&hash_b=${hashB}`)
   if (!res.ok) throw new Error(await res.text())
   return res.json()
+}
+
+export async function gfsStatus(): Promise<GfsStatus | null> {
+  const res = await fetch(`${API}/gfs/status`)
+  if (!res.ok) return null
+  return res.json()
+}
+
+// ── Static schema ─────────────────────────────────────────────────────────────
+
+export interface StaticColumn {
+  column: string
+  type: string
+  nullable: string
+  default: string | null
+}
+
+export async function getStaticSchema(): Promise<StaticColumn[]> {
+  const res = await fetch(`${API}/research/schema`)
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+// ── Migration ─────────────────────────────────────────────────────────────────
+
+export async function generateMigrationScript(
+  searchId: number,
+  domains: string[],
+  newColumns: string[],
+  rows: Record<string, unknown>[],
+  existingSchema: StaticColumn[]
+): Promise<Response> {
+  return fetch(`${API}/research/migrate-script`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      search_id: searchId,
+      domains,
+      new_columns: newColumns,
+      rows,
+      existing_schema: existingSchema,
+    }),
+  })
+}
+
+export async function executeMigration(
+  sql: string
+): Promise<{ success: boolean; statements: number; message: string }> {
+  const res = await fetch(`${API}/research/execute-migration`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sql }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+  return res.json()
+}
+
+// ── LLM analysis ──────────────────────────────────────────────────────────────
+
+export async function analyzeResults(
+  results_a: Record<string, unknown>[],
+  results_b: Record<string, unknown>[],
+  context: string
+): Promise<Response> {
+  return fetch(`${API}/research/analyze`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ results_a, results_b, context }),
+  })
 }

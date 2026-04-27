@@ -1,90 +1,291 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useCallback } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useRouter } from "next/navigation"
-import Link from "next/link"
-import { gfsLog, gfsCheckout, gfsStatus, GfsCommit, GfsStatus } from "@/lib/api"
-import { GitCompare, ExternalLink, Plus, RotateCcw } from "lucide-react"
+import {
+  runSearch, listSearches, getSearchResults, listContacts,
+  type SearchRecord, type SearchResults,
+} from "@/lib/api"
+import { ResultsSheet } from "@/components/ResultsSheet"
+import { DatabaseView } from "@/components/DatabaseView"
+import { CompareView } from "@/components/CompareView"
+import { Search, Database, GitCompare, Loader2, ChevronRight, ChevronDown, Eye } from "lucide-react"
 
-// Grid column template — shared between header and every row
-const GRID = "grid grid-cols-[14px_8px_64px_52px_1fr_96px_76px] items-center gap-3"
+type Tab = "search" | "database" | "compare"
 
-// ── Commit row ────────────────────────────────────────────────────────────────
+interface SheetState {
+  search: SearchRecord
+  results: SearchResults | null
+  loading: boolean
+  open: boolean  // whether expanded in the sheet list
+}
 
-function CommitRow({
-  commit, checked, disableCheck, onToggle, onView, isChecking,
+// ── Sidebar search row ────────────────────────────────────────────────────────
+
+function SidebarSearchRow({
+  search,
+  onView,
+  loading,
 }: {
-  commit: GfsCommit
-  checked: boolean
-  disableCheck: boolean
-  onToggle: () => void
-  onView: () => void
-  isChecking: boolean
+  search: SearchRecord
+  onView: (s: SearchRecord) => void
+  loading: boolean
 }) {
-  const isInitial = commit.message.includes("initial: empty schema")
+  const date = new Date(search.created_at)
+  const dateStr = date.toLocaleDateString("en-US", { month: "short", day: "numeric" })
 
   return (
-    <div
-      className={`group ${GRID} px-4 py-2.5 border-b-2 border-term-border hover:bg-term-s2 transition-colors
-        ${checked ? "bg-term-s3" : ""}
-        ${commit.is_head ? "border-l-2 border-l-term-green" : "border-l-2 border-l-transparent"}
-      `}
-    >
-      {/* 1 — Checkbox */}
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disableCheck}
-        onChange={onToggle}
-        className="w-3.5 h-3.5 accent-[#ffcb52] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-      />
+    <div className="border-b border-term-border group hover:bg-term-s2 transition-colors">
+      <div className="px-3 py-2.5">
+        {/* Intent */}
+        <div className="font-mono text-[10px] text-term-text leading-tight mb-1 truncate pr-6">
+          {search.intent}
+        </div>
 
-      {/* 2 — Status dot */}
-      <span className={`w-2 h-2 justify-self-center
-        ${commit.is_head ? "bg-term-green shadow-[0_0_6px_#10b981]" : "bg-term-dim"}`}
-      />
+        {/* Meta row */}
+        <div className="flex items-center gap-2 font-mono text-[9px]">
+          <span className="text-term-yellow tabular-nums font-black">{search.result_count}</span>
+          <span className="text-term-dim">results</span>
+          {search.gfs_commit_hash && (
+            <span className="text-term-dim font-mono">{search.gfs_commit_hash.slice(0, 7)}</span>
+          )}
+          <span className="text-term-dim ml-auto">{dateStr}</span>
+        </div>
 
-      {/* 3 — Hash */}
-      <span className={`font-mono text-xs tabular-nums truncate font-black
-        ${commit.is_head ? "text-term-green" : "text-term-muted"}`}>
-        {commit.hash}
-      </span>
+        {/* View button — appears on hover */}
+        <button
+          onClick={() => onView(search)}
+          disabled={loading}
+          className="mt-1.5 flex items-center gap-1 font-mono text-[9px] font-black uppercase tracking-widest
+            text-term-dim hover:text-term-yellow transition-colors disabled:opacity-40"
+        >
+          {loading
+            ? <Loader2 className="w-3 h-3 animate-spin" />
+            : <Eye className="w-3 h-3" />}
+          {loading ? "loading…" : search.has_cache ? "view results" : "load from gfs"}
+        </button>
+      </div>
+    </div>
+  )
+}
 
-      {/* 4 — HEAD badge */}
-      <span className="font-mono text-[9px] font-black uppercase tracking-widest text-term-green">
-        {commit.is_head ? "[HEAD]" : ""}
-      </span>
+// ── Sidebar ───────────────────────────────────────────────────────────────────
 
-      {/* 5 — Message */}
-      <span className="text-sm truncate min-w-0">
-        {isInitial
-          ? <span className="text-term-dim font-mono text-xs font-black uppercase tracking-widest">∅ empty schema baseline</span>
-          : <span className="text-term-text font-semibold">{commit.message}</span>
-        }
-      </span>
+function Sidebar({
+  tab, setTab, contactCount, searches, loadingId, onViewSearch,
+}: {
+  tab: Tab
+  setTab: (t: Tab) => void
+  contactCount: number
+  searches: SearchRecord[]
+  loadingId: number | null
+  onViewSearch: (s: SearchRecord) => void
+}) {
+  const tabs: { id: Tab; icon: typeof Search; label: string }[] = [
+    { id: "search",   icon: Search,     label: "search"  },
+    { id: "database", icon: Database,   label: "db"      },
+    { id: "compare",  icon: GitCompare, label: "compare" },
+  ]
 
-      {/* 6 — Date */}
-      <span className="font-mono text-[10px] text-term-dim text-right hidden sm:block tabular-nums">
-        {commit.date ? commit.date.split(" ").slice(1, 4).join(" ") : ""}
-      </span>
+  return (
+    <aside className="w-[240px] shrink-0 border-r border-term-border flex flex-col h-[calc(100vh-57px)] sticky top-[57px]">
+      {/* Tab strip */}
+      <div className="flex border-b border-term-border shrink-0">
+        {tabs.map(({ id, icon: Icon, label }) => (
+          <button key={id} onClick={() => setTab(id)}
+            className={`flex-1 flex flex-col items-center gap-0.5 py-2.5 transition-colors
+              border-r last:border-r-0 border-term-border
+              ${tab === id
+                ? "bg-term-s2 text-term-yellow border-b-2 border-b-term-yellow -mb-px"
+                : "text-term-dim hover:text-term-muted hover:bg-term-s2"
+              }`}>
+            <Icon className="w-3.5 h-3.5" />
+            <span className="font-mono text-[8px] font-black uppercase tracking-widest">{label}</span>
+          </button>
+        ))}
+      </div>
 
-      {/* 7 — View action */}
+      {/* Contacts count badge */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-term-border shrink-0 bg-term-s2">
+        <span className="font-mono text-[9px] font-black uppercase tracking-widest text-term-muted">
+          static db contacts
+        </span>
+        <span className="font-mono text-[11px] font-black text-term-yellow tabular-nums">
+          {contactCount}
+        </span>
+      </div>
+
+      {/* Searches list — scrollable */}
+      <div className="flex flex-col flex-1 overflow-hidden">
+        <div className="flex items-center justify-between px-3 py-1.5 border-b border-term-border shrink-0">
+          <span className="font-mono text-[9px] font-black uppercase tracking-widest text-term-dim">
+            searches
+          </span>
+          <span className="font-mono text-[9px] tabular-nums text-term-dim">{searches.length}</span>
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {searches.length === 0 && (
+            <div className="px-3 py-6 font-mono text-[9px] text-term-dim uppercase tracking-widest text-center">
+              no searches yet
+            </div>
+          )}
+          {searches.map(s => (
+            <SidebarSearchRow
+              key={s.id}
+              search={s}
+              onView={onViewSearch}
+              loading={loadingId === s.id}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* GFS strength indicator */}
+      <div className="border-t border-term-border px-3 py-2 shrink-0 bg-term-s2">
+        <div className="flex items-center gap-1.5 font-mono text-[8px] text-term-dim">
+          <span className="w-1 h-1 bg-term-green animate-pulse" />
+          gfs: {searches.filter(s => s.gfs_commit_hash).length} commits
+        </div>
+      </div>
+    </aside>
+  )
+}
+
+// ── Sheet (single search result block) ───────────────────────────────────────
+
+function Sheet({ sheet, onToggle }: { sheet: SheetState; onToggle: () => void }) {
+  return (
+    <div className="border-2 border-term-border">
+      {/* Header */}
       <button
-        onClick={onView}
-        disabled={isChecking}
-        className="w-[76px] flex items-center justify-center gap-1
-          font-mono text-[9px] font-black uppercase tracking-widest
-          opacity-0 group-hover:opacity-100 transition-opacity
-          bg-term-s3 hover:bg-term-b2 border-2 border-term-border
-          text-term-muted hover:text-term-text px-2 py-1.5
-          disabled:opacity-40 disabled:cursor-not-allowed"
+        onClick={onToggle}
+        className="w-full flex items-center gap-2 px-3 py-2 bg-term-s2 border-b border-term-border hover:bg-term-s3 transition-colors text-left"
       >
-        {isChecking
-          ? <span className="animate-pulse text-[9px]">loading…</span>
-          : <><ExternalLink className="w-3 h-3 shrink-0" /><span>view</span></>
-        }
+        {sheet.open
+          ? <ChevronDown className="w-3 h-3 text-term-dim shrink-0" />
+          : <ChevronRight className="w-3 h-3 text-term-dim shrink-0" />}
+
+        <span className="font-mono text-[10px] font-black text-term-yellow">#{sheet.search.id}</span>
+        <span className="font-mono text-[10px] text-term-text truncate flex-1">{sheet.search.intent}</span>
+
+        <div className="flex items-center gap-2 shrink-0 font-mono text-[9px]">
+          <span className="text-term-muted tabular-nums">{sheet.search.result_count} results</span>
+          {sheet.search.gfs_commit_hash && (
+            <span className="text-term-dim">{sheet.search.gfs_commit_hash.slice(0, 7)}</span>
+          )}
+          <span className="text-term-green text-[8px] font-black uppercase tracking-widest">deep</span>
+        </div>
       </button>
+
+      {/* Body */}
+      {sheet.open && (
+        sheet.loading
+          ? <div className="flex items-center gap-2 px-4 py-5 font-mono text-xs text-term-dim">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />Loading results…
+            </div>
+          : sheet.results
+            ? <ResultsSheet columns={sheet.results.columns} rows={sheet.results.rows} />
+            : <div className="px-4 py-4 font-mono text-xs text-term-dim">No results available</div>
+      )}
+    </div>
+  )
+}
+
+// ── Search panel ──────────────────────────────────────────────────────────────
+
+function SearchPanel({
+  sheets, setSheets,
+}: {
+  sheets: SheetState[]
+  setSheets: React.Dispatch<React.SetStateAction<SheetState[]>>
+}) {
+  const [intent, setIntent] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const qc = useQueryClient()
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!intent.trim() || loading) return
+    const val = intent.trim()
+    setIntent("")
+    setLoading(true)
+    setError(null)
+    try {
+      const record = await runSearch(val)
+      qc.invalidateQueries({ queryKey: ["searches"] })
+
+      const newSheet: SheetState = { search: record, results: null, loading: true, open: true }
+      setSheets(p => [newSheet, ...p])
+
+      try {
+        const results = await getSearchResults(record.id)
+        setSheets(p => p.map(s =>
+          s.search.id === record.id ? { ...s, results, loading: false } : s
+        ))
+      } catch {
+        setSheets(p => p.map(s =>
+          s.search.id === record.id ? { ...s, loading: false } : s
+        ))
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Search failed")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function toggleSheet(id: number) {
+    setSheets(p => p.map(s => s.search.id === id ? { ...s, open: !s.open } : s))
+  }
+
+  return (
+    <div className="flex flex-col gap-4 p-6 h-full overflow-y-auto">
+      {/* Depth badge */}
+      <div className="flex items-center gap-2 font-mono text-[9px] text-term-dim">
+        <span className="w-1.5 h-1.5 bg-term-green animate-pulse" />
+        always using <span className="text-term-green font-black">deep</span> linkup research ·
+        results cached in static db
+      </div>
+
+      {/* Input */}
+      <form onSubmit={submit} className="flex gap-2">
+        <input
+          value={intent}
+          onChange={e => setIntent(e.target.value)}
+          placeholder="What companies do you want to find?"
+          disabled={loading}
+          className="flex-1 bg-term-s2 border-2 border-term-border text-sm font-mono px-3 py-2
+            text-term-text placeholder:text-term-dim focus:outline-none focus:border-term-yellow disabled:opacity-50"
+        />
+        <button type="submit" disabled={loading || !intent.trim()}
+          className="flex items-center gap-2 btn-cta px-4 py-2 disabled:opacity-40 shrink-0">
+          {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+          {loading ? "searching…" : "Search →"}
+        </button>
+      </form>
+
+      {error && (
+        <div className="bg-term-red/10 border-2 border-term-red/30 px-3 py-2 font-mono text-xs text-term-red">
+          {error}
+        </div>
+      )}
+
+      {sheets.length === 0 && !loading && (
+        <div className="border-2 border-dashed border-term-border p-12 text-center font-mono text-[9px]
+          text-term-dim uppercase tracking-widest">
+          results appear here · click any search in sidebar to view it · use compare tab to migrate
+        </div>
+      )}
+
+      {sheets.map(sheet => (
+        <Sheet
+          key={sheet.search.id}
+          sheet={sheet}
+          onToggle={() => toggleSheet(sheet.search.id)}
+        />
+      ))}
     </div>
   )
 }
@@ -92,221 +293,73 @@ function CommitRow({
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function HomePage() {
-  const router = useRouter()
-  const queryClient = useQueryClient()
-  const [selectedHashes, setSelectedHashes] = useState<Set<string>>(new Set())
-  const [checkingHash, setCheckingHash]     = useState<string | null>(null)
-  const [checkoutError, setCheckoutError]   = useState<string | null>(null)
-  const [restoringMain, setRestoringMain]   = useState(false)
+  const [tab, setTab] = useState<Tab>("search")
+  const [sheets, setSheets] = useState<SheetState[]>([])
+  const [loadingId, setLoadingId] = useState<number | null>(null)
 
-  const { data: commits, isLoading, error } = useQuery({
-    queryKey: ["gfs-log"],
-    queryFn: () => gfsLog(50),
-    refetchInterval: 15_000,
-  })
-
-  // Read gfs-status from the shared cache populated by GfsBadge in providers.tsx.
-  // No refetchInterval here — providers.tsx already polls every 30s.
-  const { data: status } = useQuery<GfsStatus>({
-    queryKey: ["gfs-status"],
-    queryFn: gfsStatus,
+  const { data: contacts = [] } = useQuery({
+    queryKey: ["contacts"],
+    queryFn: () => listContacts(),
     staleTime: 30_000,
   })
 
-  const isDetached = status
-    ? (status.current_branch.length > 20 && /^[0-9a-f]+$/i.test(status.current_branch))
-    : false
+  const { data: searches = [] } = useQuery({
+    queryKey: ["searches"],
+    queryFn: listSearches,
+    refetchInterval: 15_000,
+  })
 
-  async function handleRestoreMain() {
-    setRestoringMain(true)
-    try {
-      await gfsCheckout("main")
-      await queryClient.invalidateQueries({ queryKey: ["gfs-status"] })
-      await queryClient.invalidateQueries({ queryKey: ["gfs-log"] })
-    } finally {
-      setRestoringMain(false)
+  // Sidebar "view results" — loads into search tab
+  const handleViewSearch = useCallback(async (search: SearchRecord) => {
+    // Switch to search tab
+    setTab("search")
+
+    // If already in sheets, just toggle open
+    const existing = sheets.find(s => s.search.id === search.id)
+    if (existing) {
+      setSheets(p => p.map(s => s.search.id === search.id ? { ...s, open: true } : s))
+      return
     }
-  }
 
-  function toggleSelect(hash: string) {
-    setSelectedHashes(prev => {
-      const next = new Set(prev)
-      next.has(hash) ? next.delete(hash) : next.add(hash)
-      return next
-    })
-  }
-
-  async function handleView(commit: GfsCommit) {
-    setCheckingHash(commit.hash)
-    setCheckoutError(null)
+    // Load results
+    setLoadingId(search.id)
     try {
-      const result = await gfsCheckout(commit.full_hash)
-      await queryClient.invalidateQueries({ queryKey: ["gfs-status"] })
-      await queryClient.invalidateQueries({ queryKey: ["gfs-log"] })
-      if (result.current_run) {
-        router.push(`/runs/${result.current_run.id}/export`)
-      }
-    } catch (e) {
-      setCheckoutError(e instanceof Error ? e.message : "Checkout failed")
+      const results = await getSearchResults(search.id)
+      setSheets(p => {
+        // Don't add duplicate
+        if (p.some(s => s.search.id === search.id)) return p
+        return [{ search, results, loading: false, open: true }, ...p]
+      })
+    } catch {
+      setSheets(p => {
+        if (p.some(s => s.search.id === search.id)) return p
+        return [{ search, results: null, loading: false, open: true }, ...p]
+      })
     } finally {
-      setCheckingHash(null)
+      setLoadingId(null)
     }
-  }
-
-  function handleCompare() {
-    if (!commits) return
-    const hashes = Array.from(selectedHashes)
-    const sorted = hashes.sort((x, y) => {
-      const ix = commits.findIndex(c => c.hash === x)
-      const iy = commits.findIndex(c => c.hash === y)
-      return iy - ix
-    })
-    const fullA = commits.find(c => c.hash === sorted[0])?.full_hash ?? sorted[0]
-    const fullB = commits.find(c => c.hash === sorted[1])?.full_hash ?? sorted[1]
-    router.push(`/runs/diff?a=${fullA}&b=${fullB}`)
-  }
-
-  // ── States ─────────────────────────────────────────────────────────────────
-
-  if (isLoading) return (
-    <div className="flex flex-col items-center justify-center h-48 gap-3">
-      <div className="w-1.5 h-1.5 bg-term-yellow animate-ping" />
-      <span className="font-mono text-[10px] font-black uppercase tracking-widest text-term-muted animate-pulse">$ gfs log…</span>
-    </div>
-  )
-
-  if (error) return (
-    <div className="font-mono text-[10px] font-black uppercase tracking-widest text-term-red py-20 text-center">
-      fatal: {error instanceof Error ? error.message : "GFS unavailable"}
-    </div>
-  )
-
-  if (!commits || commits.length === 0) return (
-    <div className="max-w-lg mx-auto py-24 text-center space-y-6">
-      <div className="font-mono space-y-1.5">
-        <p className="text-[10px] font-black uppercase tracking-widest text-term-muted">$ gfs log</p>
-        <p className="text-[10px] font-black uppercase tracking-widest text-term-dim">fatal: no commits yet</p>
-      </div>
-      <Link
-        href="/runs/new"
-        className="inline-flex items-center gap-2 font-mono text-[10px] font-black uppercase tracking-widest
-          btn-cta px-5 py-2.5"
-      >
-        <Plus className="w-4 h-4 text-term-yellow" />
-        new run
-      </Link>
-    </div>
-  )
-
-  // ── Main ───────────────────────────────────────────────────────────────────
+  }, [sheets])
 
   return (
-    <div className="pb-24">
+    <div className="flex h-[calc(100vh-57px)]">
+      <Sidebar
+        tab={tab}
+        setTab={setTab}
+        contactCount={contacts.length}
+        searches={searches}
+        loadingId={loadingId}
+        onViewSearch={handleViewSearch}
+      />
 
-      {/* Page header */}
-      <div className="flex items-center justify-between mb-5">
-        <div className="flex items-center gap-3">
-          <span className="font-mono text-sm font-black uppercase tracking-wider text-term-muted">$ gfs log</span>
-          <span className="font-mono text-[9px] font-black uppercase tracking-widest text-term-dim">
-            {commits.length} commit{commits.length !== 1 ? "s" : ""}
-          </span>
-        </div>
-        <Link
-          href="/runs/new"
-          className="flex items-center gap-1.5 font-mono text-[9px] font-black uppercase tracking-widest
-            btn-cta px-3 py-1.5"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          new run
-        </Link>
-      </div>
-
-      {/* Detached HEAD warning */}
-      {isDetached && (
-        <div className="flex items-center justify-between
-          bg-term-amber/10 border-2 border-term-amber/30 px-4 py-2.5 mb-4">
-          <span className="font-mono text-[9px] font-black uppercase tracking-widest text-term-amber">
-            ⚠ detached head — viewing{" "}
-            <span className="text-term-dim">{status?.current_branch.slice(0, 7)}</span>
-            {" "}· commits after this point hidden
-          </span>
-          <button
-            onClick={handleRestoreMain}
-            disabled={restoringMain}
-            className="flex items-center gap-1.5 ml-4 shrink-0
-              font-mono text-[9px] font-black uppercase tracking-widest
-              bg-term-s3 hover:bg-term-b2 border-2 border-term-border
-              text-term-muted hover:text-term-text px-2.5 py-1 transition-colors disabled:opacity-40"
-          >
-            <RotateCcw className={`w-3 h-3 ${restoringMain ? "animate-spin" : ""}`} />
-            {restoringMain ? "restoring…" : "restore main"}
-          </button>
-        </div>
-      )}
-
-      {checkoutError && (
-        <div className="bg-term-red/10 border-2 border-term-red/30 px-4 py-2 mb-4
-          font-mono text-[9px] font-black uppercase tracking-widest text-term-red">
-          error: {checkoutError}
-        </div>
-      )}
-
-      {/* Table */}
-      <div className="border-2 border-term-border overflow-hidden">
-
-        {/* Column headers */}
-        <div className={`${GRID} px-4 py-2 border-b-2 border-term-border bg-term-s2`}>
-          <span />
-          <span />
-          <span className="font-mono text-[9px] font-black uppercase tracking-widest text-term-dim">hash</span>
-          <span />
-          <span className="font-mono text-[9px] font-black uppercase tracking-widest text-term-dim">message</span>
-          <span className="font-mono text-[9px] font-black uppercase tracking-widest text-term-dim text-right hidden sm:block">date</span>
-          <span />
-        </div>
-
-        {/* Rows */}
-        {commits.map(commit => (
-          <CommitRow
-            key={commit.hash}
-            commit={commit}
-            checked={selectedHashes.has(commit.hash)}
-            disableCheck={selectedHashes.size >= 2 && !selectedHashes.has(commit.hash)}
-            onToggle={() => toggleSelect(commit.hash)}
-            onView={() => handleView(commit)}
-            isChecking={checkingHash === commit.hash}
-          />
-        ))}
-      </div>
-
-      {/* Select hint */}
-      {selectedHashes.size === 1 && (
-        <p className="font-mono text-[9px] font-black uppercase tracking-widest text-term-dim text-center mt-4">
-          select one more commit to compare
-        </p>
-      )}
-
-      {/* Compare bar */}
-      {selectedHashes.size === 2 && (
-        <div className="fixed bottom-0 left-0 right-0 z-50
-          border-t-2 border-term-border bg-term-surface/95 backdrop-blur-sm
-          px-6 py-3">
-          <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-            <span className="font-mono text-xs text-term-muted truncate tabular-nums">
-              {Array.from(selectedHashes).join(" ↔ ")}
-            </span>
-            <button
-              onClick={handleCompare}
-              className="flex items-center gap-2 shrink-0
-                font-mono text-[10px] font-black uppercase tracking-widest
-                btn-cta px-4 py-2"
-            >
-              <GitCompare className="w-4 h-4" />
-              gfs diff →
-            </button>
-          </div>
-        </div>
-      )}
+      <main className="flex-1 overflow-hidden">
+        {tab === "search" && (
+          <SearchPanel sheets={sheets} setSheets={setSheets} />
+        )}
+        {tab === "database" && <DatabaseView contacts={contacts} />}
+        {tab === "compare" && (
+          <CompareView searches={searches} contacts={contacts} />
+        )}
+      </main>
     </div>
   )
 }

@@ -1,5 +1,4 @@
-from app.models.run import Run, RunStatus
-from app.models.company import Company, DedupStatus
-from app.models.icp_profile import ICPProfile
+from app.models.contact import Contact
+from app.models.search import Search
 
-__all__ = ["Run", "RunStatus", "Company", "DedupStatus", "ICPProfile"]
+__all__ = ["Contact", "Search"]

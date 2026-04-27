@@ -132,3 +132,28 @@ def ensure_initial_commit() -> None:
             logger.info("GFS initial commit created")
     except Exception as e:
         logger.warning(f"GFS ensure_initial_commit failed (non-fatal): {e}")
+
+
+def schema_diff(hash_a: str, hash_b: str) -> dict:
+    """Run `gfs schema diff <hash_a> <hash_b> --json`. Falls back to --pretty if --json unsupported."""
+    try:
+        stdout, _ = run_gfs(["schema", "diff", hash_a, hash_b, "--json"])
+        return json.loads(stdout)
+    except Exception as e:
+        logger.warning(f"gfs schema diff --json failed: {e}. Trying --pretty fallback.")
+        try:
+            stdout, _ = run_gfs(["schema", "diff", hash_a, hash_b])
+            return {"raw": stdout, "added_columns": [], "removed_columns": []}
+        except Exception as e2:
+            logger.warning(f"gfs schema diff fallback also failed: {e2}")
+            return {"raw": "", "added_columns": [], "removed_columns": []}
+
+
+def schema_show(hash_ref: str) -> dict:
+    """Run `gfs schema show <ref> --json`. Returns parsed schema."""
+    try:
+        stdout, _ = run_gfs(["schema", "show", hash_ref, "--json"])
+        return json.loads(stdout)
+    except Exception as e:
+        logger.warning(f"gfs schema show failed: {e}")
+        return {}

@@ -1,6 +1,5 @@
 # Secrets
 .env
-.env.*
 
 # GFS internal state
 .gfs/

@@ -2,37 +2,35 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400&display=swap');
 
-/* ── Design tokens — light (default) ──────────────────────────────────────── */
+/* ── Design tokens — light ────────────────────────────────────────────────── */
 :root {
-  /* Surface */
-  --term-bg:      0 0% 98%;     /* near-paper */
-  --term-surface: 0 0% 100%;    /* card white  */
-  --term-s2:      220 14% 96%;  /* muted bg    */
-  --term-s3:      220 14% 93%;  /* elevated    */
-  --term-border:  220 13% 91%;  /* hairline    */
-  --term-b2:      220 13% 83%;  /* hover border */
+  --radius: 0px;
 
-  /* Text */
-  --term-text:    0 0% 9%;      /* near-black  */
-  --term-muted:   220 9% 46%;   /* body dim    */
-  --term-dim:     220 9% 74%;   /* ghost       */
+  --term-bg:      0 0% 98%;
+  --term-surface: 0 0% 100%;
+  --term-s2:      220 14% 96%;
+  --term-s3:      220 14% 93%;
+  --term-border:  220 13% 91%;
+  --term-b2:      220 13% 83%;
 
-  /* Brand — Guepard yellow (same formula, slightly toned in light for legibility) */
-  --term-yellow:  42 100% 55%;  /* hsl(42 100% 55%) — readable gold on white */
+  --term-text:    0 0% 9%;
+  --term-muted:   220 9% 46%;
+  --term-dim:     220 9% 74%;
 
-  /* Status */
-  --term-green:   152 60% 35%;  /* emerald-700 — readable on white  */
-  --term-red:     0 72% 51%;    /* destructive */
-  --term-amber:   38 92% 40%;   /* amber-700   */
-  --term-blue:    221 83% 53%;  /* blue-600    */
+  --term-yellow:  42 100% 55%;
+  --term-green:   152 60% 35%;
+  --term-red:     0 72% 51%;
+  --term-amber:   38 92% 40%;
+  --term-blue:    221 83% 53%;
+  --term-purple:  280 65% 60%;
 }
 
 /* ── Design tokens — dark ─────────────────────────────────────────────────── */
 .dark {
-  --term-bg:      0 0% 3%;      /* near-black  */
-  --term-surface: 0 0% 5%;      /* dark card   */
+  --term-bg:      0 0% 3%;
+  --term-surface: 0 0% 5%;
   --term-s2:      0 0% 7%;
   --term-s3:      0 0% 9%;
   --term-border:  0 0% 18%;
@@ -42,17 +40,22 @@
   --term-muted:   0 0% 60%;
   --term-dim:     0 0% 20%;
 
-  /* Guepard yellow — canonical bright value in dark mode */
   --term-yellow:  42 100% 66%;
-
-  --term-green:   152 69% 55%;  /* emerald-500 */
+  --term-green:   152 69% 55%;
   --term-red:     0 63% 50%;
   --term-amber:   38 92% 52%;
   --term-blue:    221 83% 65%;
+  --term-purple:  280 65% 68%;
 }
 
-/* ── Global reset ──────────────────────────────────────────────────────────── */
-* { box-sizing: border-box; }
+/* ── Global reset ─────────────────────────────────────────────────────────── */
+*, *::before, *::after {
+  box-sizing: border-box;
+  border-radius: var(--radius);   /* enforces 0 everywhere — audit rule #1 */
+}
+
+/* Preserve pill shape only for explicit opt-in */
+.pill { border-radius: 9999px !important; }
 
 body {
   background-color: hsl(var(--term-bg));
@@ -65,32 +68,66 @@ body {
   transition: background-color 200ms, color 200ms;
 }
 
-.font-mono, code, kbd, pre {
-  font-family: 'JetBrains Mono', ui-monospace, 'Cascadia Code', 'Source Code Pro',
-               Menlo, Consolas, monospace;
-}
-
-/* ── Scrollbars ────────────────────────────────────────────────────────────── */
-::-webkit-scrollbar              { width: 4px; height: 4px; }
-::-webkit-scrollbar-track        { background: hsl(var(--term-surface)); }
+/* ── Scrollbars ───────────────────────────────────────────────────────────── */
+::-webkit-scrollbar              { width: 3px; height: 3px; }
+::-webkit-scrollbar-track        { background: transparent; }
 ::-webkit-scrollbar-thumb        { background: hsl(var(--term-border)); }
 ::-webkit-scrollbar-thumb:hover  { background: hsl(var(--term-yellow)); }
 
-/* ── Selection ─────────────────────────────────────────────────────────────── */
-::selection { background: hsl(var(--term-yellow) / 0.2); color: hsl(var(--term-text)); }
+/* ── Selection ────────────────────────────────────────────────────────────── */
+::selection {
+  background: hsl(var(--term-yellow) / 0.18);
+  color: hsl(var(--term-text));
+}
 
-/* ── Focus ─────────────────────────────────────────────────────────────────── */
-:focus-visible { outline: 1px solid hsl(var(--term-yellow)); outline-offset: 1px; }
+/* ── Focus ────────────────────────────────────────────────────────────────── */
+:focus-visible {
+  outline: 1px solid hsl(var(--term-yellow));
+  outline-offset: 1px;
+}
 
-/* ──────────────────────────────────────────────────────────────────────────── */
-/* btn-cta — Primary yellow CTA button (theme-aware)                           */
-/*   Light: solid yellow bg + black text (design system canonical)             */
-/*   Dark:  ghost yellow — transparent tint + yellow text                      */
-/* ──────────────────────────────────────────────────────────────────────────── */
+/* ── Checkbox + radio accent ─────────────────────────────────────────────── */
+input[type="checkbox"], input[type="radio"] {
+  accent-color: hsl(var(--term-yellow));
+  cursor: pointer;
+}
+
+/* ── Number input — hide spinner ─────────────────────────────────────────── */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+input[type="number"] { -moz-appearance: textfield; }
+
+/* ── Animations ───────────────────────────────────────────────────────────── */
+@keyframes scan {
+  0%   { transform: translateY(-100%); opacity: 0; }
+  10%  { opacity: 1; }
+  90%  { opacity: 1; }
+  100% { transform: translateY(200%); opacity: 0; }
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translateX(8px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+/* ── Component layer ──────────────────────────────────────────────────────── */
 @layer components {
+
+  /* Primary CTA — audit rule: no rounded, border-2, no inline hex */
   .btn-cta {
     display: inline-flex;
     align-items: center;
+    gap: 0.375rem;
     font-family: inherit;
     font-size: 10px;
     font-weight: 900;
@@ -98,8 +135,8 @@ body {
     letter-spacing: 0.1em;
     border: 2px solid hsl(42 100% 50%);
     background-color: hsl(42 100% 66%);
-    color: #000000;
-    transition: background-color 150ms, border-color 150ms, color 150ms, opacity 150ms;
+    color: hsl(0 0% 5%);           /* was #000000 — now token-relative */
+    transition: background-color 120ms, border-color 120ms, opacity 120ms;
     cursor: pointer;
     white-space: nowrap;
   }
@@ -108,18 +145,103 @@ body {
     border-color: hsl(42 100% 44%);
   }
   .btn-cta:disabled {
-    opacity: 0.4;
+    opacity: 0.35;
     cursor: not-allowed;
   }
-
-  /* Dark mode: ghost style */
   .dark .btn-cta {
     background-color: hsl(var(--term-yellow) / 0.1);
     border-color: hsl(var(--term-yellow) / 0.35);
     color: hsl(var(--term-yellow));
   }
   .dark .btn-cta:hover:not(:disabled) {
-    background-color: hsl(var(--term-yellow) / 0.2);
+    background-color: hsl(var(--term-yellow) / 0.18);
     border-color: hsl(var(--term-yellow) / 0.55);
+  }
+
+  /* Ghost button — secondary actions */
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    border: 2px solid hsl(var(--term-border));
+    background-color: hsl(var(--term-s2));
+    color: hsl(var(--term-muted));
+    transition: border-color 120ms, color 120ms, background-color 120ms;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    border-color: hsl(var(--term-b2));
+    color: hsl(var(--term-text));
+    background-color: hsl(var(--term-s3));
+  }
+  .btn-ghost:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  /* Operational label — audit rule: font-black uppercase tracking-widest */
+  .op-label {
+    font-family: inherit;
+    font-size: 9px;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: hsl(var(--term-muted));
+  }
+
+  /* Card — audit rule: border-2, no rounded */
+  .card {
+    border: 2px solid hsl(var(--term-border));
+    background-color: hsl(var(--term-surface));
+  }
+
+  /* Empty state with scan animation */
+  .empty-state {
+    position: relative;
+    overflow: hidden;
+    border: 2px dashed hsl(var(--term-border));
+  }
+  .empty-state::after {
+    content: '';
+    position: absolute;
+    inset-x: 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      hsl(var(--term-yellow) / 0.4),
+      transparent
+    );
+    animation: scan 3s ease-in-out infinite;
+  }
+
+  /* Fade-in animation for mounted content */
+  .animate-fade-in  { animation: fade-in 200ms ease both; }
+  .animate-slide-in { animation: slide-in-right 200ms ease both; }
+
+  /* Cursor blink for terminal prompts */
+  .cursor-blink { animation: blink 1s step-end infinite; }
+
+  /* Status dot variants */
+  .dot-green  { background-color: hsl(var(--term-green));  box-shadow: 0 0 6px hsl(var(--term-green) / 0.5); }
+  .dot-yellow { background-color: hsl(var(--term-yellow)); box-shadow: 0 0 6px hsl(var(--term-yellow) / 0.5); }
+  .dot-red    { background-color: hsl(var(--term-red));    box-shadow: 0 0 6px hsl(var(--term-red) / 0.4); }
+  .dot-dim    { background-color: hsl(var(--term-dim)); }
+
+  /* Stat cell — used in summary bars */
+  .stat-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem 1rem;
+    border: 2px solid hsl(var(--term-border));
+    min-width: 5rem;
   }
 }
